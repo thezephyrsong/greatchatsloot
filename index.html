@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raid loot log</title>
+<style>
+:root {
+  --bg: #eef1f4; --panel: #ffffff; --ink: #1c2530; --muted: #5d6b7a;
+  --line: #d3dae1; --accent: #1f6f78; --accent-ink: #ffffff; --warn: #8a5a00;
+  --font: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #131a21; --panel: #1b242d; --ink: #e5ebf0; --muted: #93a2b1;
+          --line: #2d3945; --accent: #5cc2cc; --accent-ink: #0c1418; --warn: #e0b04a; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--font); }
+main { max-width: 860px; margin: 0 auto; padding: 32px 20px 64px; }
+h1 { font-size: 1.6rem; margin: 0 0 4px; }
+p.sub { margin: 0 0 20px; color: var(--muted); }
+.bar { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; margin: 0 0 14px; }
+button, select, input[type=text] { font: inherit; padding: 8px 12px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+button { cursor: pointer; }
+input[type=text] { width: 200px; min-width: 0; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+label { display: inline-flex; gap: 8px; align-items: center; color: var(--muted); }
+#status { color: var(--warn); margin: 0 0 8px; min-height: 1.5em; }
+#summary { color: var(--muted); margin: 0 0 8px; }
+.scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { color: var(--muted); font-weight: 600; font-size: .9rem; }
+tr:last-child td { border-bottom: 0; }
+tr.group td { background: var(--bg); font-weight: 600; }
+td a { color: var(--accent); }
+.off { color: var(--muted); }
+.empty { padding: 24px; color: var(--muted); }
+</style>
+<script>const whTooltips = {colorLinks: true, iconizeLinks: true, renameLinks: true};</script>
+<script src="https://wow.zamimg.com/js/tooltips.js"></script>
+</head>
+<body>
+<main>
+  <h1>Raid loot log</h1>
+  <p class="sub">Loot awarded in past raids. Pick a raid, or view them all.</p>
+
+  <div class="bar">
+    <label>Raid <select id="log" aria-label="Raid log"></select></label>
+    <label>Player <input type="text" id="player" placeholder="Filter by name" autocomplete="off"></label>
+    <label><input type="checkbox" id="hideDE"> Hide disenchanted</label>
+    <label><input type="checkbox" id="group"> Group by player</label>
+  </div>
+  <div class="bar">
+    <button id="copy">Copy as text</button>
+    <button id="download">Download CSV</button>
+  </div>
+
+  <p id="status" role="status"></p>
+  <p id="summary"></p>
+  <div class="scroll" id="out"><div class="empty">Loading logs...</div></div>
+</main>
+
+<script>
+// Which Wowhead database to use for item names: "classic", "tbc" or "wotlk".
+const CONFIG = { domain: "forever" };
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let items = {}, manifest = [], rows = [], selectedName = "all";
+
+async function getJSON(url) {
+  try { const r = await fetch(url, { cache: "no-cache" }); return r.ok ? await r.json() : null; }
+  catch { return null; }
+}
+
+// Minimal CSV parser that handles quoted fields
+function parseCSV(text) {
+  const out = []; let row = [], cur = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"' && text[i + 1] === '"') { cur += '"'; i++; }
+      else if (c === '"') q = false;
+      else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") { row.push(cur); cur = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cur); cur = ""; if (row.some(x => x !== "")) out.push(row); row = [];
+    } else cur += c;
+  }
+  row.push(cur); if (row.some(x => x !== "")) out.push(row);
+  return out;
+}
+
+function toRows(text, log) {
+  const data = parseCSV(text.replace(/^\uFEFF/, "").trim());
+  if (data.length < 2) return [];
+  const head = data[0].map(h => h.trim().toLowerCase());
+  const idx = n => head.indexOf(n);
+  if (["datetime", "character", "itemid", "offspec"].some(n => idx(n) < 0))
+    throw new Error(log + " doesn't look like a Gargul export");
+  return data.slice(1).map(r => {
+    const who = (r[idx("character")] || "").trim();
+    const id = (r[idx("itemid")] || "").trim();
+    return {
+      log, id, item: items[id] || null,
+      date: (r[idx("datetime")] || "").trim(),
+      winner: who === "_disenchanted" ? "Disenchanted" : who,
+      de: who === "_disenchanted",
+      type: (r[idx("offspec")] || "").trim() === "1" ? "Offspec" : "Mainspec"
+    };
+  });
+}
+
+async function getRows(entry) {
+  const r = await fetch("logs/" + encodeURIComponent(entry.file), { cache: "no-cache" });
+  if (!r.ok) throw new Error("couldn't read " + entry.file);
+  return toRows(await r.text(), entry.name);
+}
+
+async function show(name) {
+  selectedName = name;
+  $("status").textContent = "Loading...";
+  try {
+    const list = name === "all" ? manifest : manifest.filter(l => l.name === name);
+    rows = (await Promise.all(list.map(getRows))).flat();
+    history.replaceState(null, "", "#" + encodeURIComponent(name));
+    $("status").textContent = "";
+  } catch (e) {
+    rows = [];
+    $("status").textContent = "Couldn't load this log: " + e.message;
+  }
+  render();
+}
+
+function visible() {
+  const q = $("player").value.trim().toLowerCase();
+  let r = rows.filter(x => !($("hideDE").checked && x.de) && (!q || x.winner.toLowerCase().includes(q)));
+  if ($("group").checked) r = [...r].sort((a, b) => a.winner.localeCompare(b.winner));
+  return r;
+}
+
+const itemCell = r => {
+  if (r.item) return esc(r.item);
+  const d = CONFIG.domain;
+  return `<a href="https://www.wowhead.com/${d}/item=${esc(r.id)}" data-item="${esc(r.id)}" data-wowhead="item=${esc(r.id)}&amp;domain=${d}" target="_blank" rel="noopener">Item ${esc(r.id)}</a>`;
+};
+
+// Names from items.json (custom server items) win; the rest are renamed by Wowhead's script.
+function render() {
+  const r = visible();
+  const de = r.filter(x => x.de).length;
+  $("summary").textContent = r.length ? `${r.length} awards${de ? `, ${de} disenchanted` : ""}` : "";
+  if (!r.length) { $("out").innerHTML = '<div class="empty">Nothing to show.</div>'; return; }
+  const multi = selectedName === "all";
+  let html = `<table><thead><tr><th>Date</th>${multi ? "<th>Raid</th>" : ""}<th>Item</th><th>Winner</th><th>Roll</th></tr></thead><tbody>`;
+  let last = null;
+  for (const x of r) {
+    if ($("group").checked && x.winner !== last) {
+      const n = r.filter(y => y.winner === x.winner).length;
+      html += `<tr class="group"><td colspan="${multi ? 5 : 4}">${esc(x.winner)} (${n})</td></tr>`;
+      last = x.winner;
+    }
+    html += `<tr class="${x.de ? "off" : ""}"><td>${esc(x.date)}</td>${multi ? `<td>${esc(x.log)}</td>` : ""}<td>${itemCell(x)}</td><td>${esc(x.winner)}</td><td>${x.type}</td></tr>`;
+  }
+  $("out").innerHTML = html + "</tbody></table>";
+  try { window.WH && WH.Tooltips && WH.Tooltips.refreshLinks(); } catch (e) {}
+}
+
+// Read the name Wowhead's script put in the link, falling back to the id.
+const label = r => {
+  if (r.item) return r.item;
+  const a = document.querySelector(`#out a[data-item="${r.id}"]`);
+  return (a && a.textContent.trim()) || "Item " + r.id;
+};
+
+$("copy").onclick = async () => {
+  const text = visible().map(r => `${r.winner}: ${label(r)} (${r.type})`).join("\n");
+  try { await navigator.clipboard.writeText(text); $("status").textContent = "Copied " + visible().length + " lines."; }
+  catch { $("status").textContent = "Couldn't copy. Select the table text and copy it manually."; }
+};
+
+$("download").onclick = () => {
+  const q = v => '"' + String(v).replace(/"/g, '""') + '"';
+  const csv = ["Date,Raid,Item,Winner,Roll", ...visible().map(r => [r.date, r.log, label(r), r.winner, r.type].map(q).join(","))].join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = "loot-" + selectedName + ".csv"; a.click(); URL.revokeObjectURL(a.href);
+};
+
+$("log").onchange = () => show($("log").value);
+$("hideDE").onchange = $("group").onchange = render;
+$("player").oninput = render;
+
+(async () => {
+  const [m, it] = await Promise.all([getJSON("logs/index.json"), getJSON("items.json")]);
+  items = it || {};
+  manifest = (m && m.logs) || [];
+  if (!manifest.length) {
+    $("status").textContent = "No logs found. Add CSV files to the logs folder and redeploy.";
+    $("out").innerHTML = '<div class="empty">No logs yet.</div>';
+    return;
+  }
+  $("log").innerHTML = '<option value="all">All raids</option>' +
+    manifest.map(l => `<option value="${esc(l.name)}">${esc(l.name)} (${l.rows})</option>`).join("");
+  const wanted = decodeURIComponent(location.hash.slice(1));
+  const start = manifest.some(l => l.name === wanted) || wanted === "all" ? wanted : manifest[0].name;
+  $("log").value = start;
+  show(start);
+})();
+</script>
+</body>
+</html>
