@@ -3,26 +3,41 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Raid loot log</title>
+<title>Great Chats | Raid loot log</title>
+<meta name="description" content="Loot awarded in Great Chats raids on WoW Forever.">
+<meta name="theme-color" content="#1a1714">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<meta property="og:title" content="Great Chats raid loot log">
+<meta property="og:description" content="Loot awarded in Great Chats raids on WoW Forever.">
+<meta property="og:image" content="https://thezephyrsong.github.io/greatchatsloot/assets/logo-512.jpg">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
 <style>
 :root {
-  --bg: #eef1f4; --panel: #ffffff; --ink: #1c2530; --muted: #5d6b7a;
-  --line: #d3dae1; --accent: #1f6f78; --accent-ink: #ffffff; --warn: #8a5a00;
+  --bg: #efe3c8; --panel: #fbf5e6; --ink: #2a2118; --muted: #66553d;
+  --line: #d6c6a3; --head: #f3e8cd; --accent: #7a4e0c; --warn: #8a4b00;
+  --frame: #8a7c72; --title: #6b3f0a;
   --font: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --display: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #131a21; --panel: #1b242d; --ink: #e5ebf0; --muted: #93a2b1;
-          --line: #2d3945; --accent: #5cc2cc; --accent-ink: #0c1418; --warn: #e0b04a; }
+  :root { --bg: #1a1714; --panel: #24201b; --ink: #efe4cc; --muted: #b3a587;
+          --line: #3a332a; --head: #2c2720; --accent: #e0b24a; --warn: #f0b95a;
+          --frame: #4a4044; --title: #e8c26a; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--font); }
-main { max-width: 860px; margin: 0 auto; padding: 32px 20px 64px; }
-h1 { font-size: 1.6rem; margin: 0 0 4px; }
+main { max-width: 920px; margin: 0 auto; padding: 32px 20px 64px; }
+header.brand { margin: 0 0 24px; }
+header.brand img { display: block; width: 100%; height: auto; border-radius: 8px; border: 2px solid var(--frame); }
+h1 { font-family: var(--display); color: var(--title); font-size: 1.7rem; margin: 20px 0 4px; letter-spacing: .02em; }
 p.sub { margin: 0 0 20px; color: var(--muted); }
 .bar { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; margin: 0 0 14px; }
 button, select, input[type=text] { font: inherit; padding: 8px 12px; border-radius: 6px;
   border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
 button { cursor: pointer; }
+button:hover { border-color: var(--accent); color: var(--accent); }
 input[type=text] { width: 200px; min-width: 0; }
 button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 label { display: inline-flex; gap: 8px; align-items: center; color: var(--muted); }
@@ -31,9 +46,9 @@ label { display: inline-flex; gap: 8px; align-items: center; color: var(--muted)
 .scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-th { color: var(--muted); font-weight: 600; font-size: .9rem; }
+th { color: var(--muted); font-weight: 600; font-size: .9rem; background: var(--head); }
 tr:last-child td { border-bottom: 0; }
-tr.group td { background: var(--bg); font-weight: 600; }
+tr.group td { background: var(--head); font-weight: 600; font-family: var(--display); color: var(--title); }
 td a { color: var(--accent); }
 .off { color: var(--muted); }
 .empty { padding: 24px; color: var(--muted); }
@@ -43,8 +58,11 @@ td a { color: var(--accent); }
 </head>
 <body>
 <main>
-  <h1>Raid loot log</h1>
-  <p class="sub">Loot awarded in past raids. Pick a raid, or view them all.</p>
+  <header class="brand">
+    <img src="assets/banner.jpg" width="1600" height="529" alt="WoW Forever: Great Chats">
+    <h1>Raid loot log</h1>
+    <p class="sub" style="margin:0">Loot awarded in past raids. Pick a raid, or view them all.</p>
+  </header>
 
   <div class="bar">
     <label>Raid <select id="log" aria-label="Raid log"></select></label>
@@ -64,7 +82,7 @@ td a { color: var(--accent); }
 
 <script>
 // Which Wowhead database to use for item names: "classic", "tbc" or "wotlk".
-const CONFIG = { domain: "forever" };
+const CONFIG = { domain: "classic" };
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
